@@ -11,9 +11,9 @@
 #define MAX_DEVICES   5
 
 // ESP32-C3 SuperMini pins
-static const uint8_t PIN_MOSI = 6;  // DIN
-static const uint8_t PIN_SCK  = 4;  // CLK
-static const uint8_t CS_PIN   = 5;  // CS/LOAD
+static const uint8_t PIN_MOSI = 8;  // DIN
+static const uint8_t PIN_SCK  = 7;  // CLK
+static const uint8_t CS_PIN   = 20;  // CS/LOAD
 
 // SPI stability (slow + explicit config)
 static const uint32_t SPI_HZ = 500000;     // 500 kHz
