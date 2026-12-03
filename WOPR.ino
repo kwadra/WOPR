@@ -244,6 +244,7 @@ void initAll() {
   drawEyePattern(EYE_R_X0, EYE_Y0, makeRandomBits9());
   drawMouth();
 
+  // Later drawing only touches the face cutouts, so the mask stays clear.
   enforceFaceMaskOnly();
 }
 
@@ -302,6 +303,7 @@ void loop() {
 
   uint32_t now = millis();
 
+  mx.control(MD_MAX72XX::UPDATE, MD_MAX72XX::OFF);
   stepEyes(now);
   stepMouth(now);
 
@@ -315,5 +317,5 @@ void loop() {
     }
   }
 
-  enforceFaceMaskOnly();
+  mx.control(MD_MAX72XX::UPDATE, MD_MAX72XX::ON);
 }
