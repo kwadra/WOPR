@@ -3,14 +3,17 @@
 
 #include <MD_MAX72xx.h>
 #include <SPI.h>
+#include <ArduinoOTA.h>
+#include <WiFi.h>
+#include "wifi_config.h"
 
 #define HARDWARE_TYPE MD_MAX72XX::FC16_HW
 #define MAX_DEVICES   5
 
-// ESP32 pins
-static const uint8_t PIN_MOSI = 21;  // DIN
-static const uint8_t PIN_SCK  = 18;  // CLK
-static const uint8_t CS_PIN   = 27;  // CS/LOAD
+// ESP32-C3 SuperMini pins
+static const uint8_t PIN_MOSI = 6;  // DIN
+static const uint8_t PIN_SCK  = 4;  // CLK
+static const uint8_t CS_PIN   = 5;  // CS/LOAD
 
 // SPI stability (slow + explicit config)
 static const uint32_t SPI_HZ = 500000;     // 500 kHz
@@ -217,6 +220,7 @@ void stepMouth(uint32_t now) {
 
 // ------------ LOOP SCHEDULING ------------
 uint32_t nextStepAt = 0;
+bool otaStarted = false;
 
 void initAll() {
   mx.clear();
@@ -280,9 +284,22 @@ void setup() {
 
   initAll();
   nextStepAt = millis();
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
 void loop() {
+  if (!otaStarted && WiFi.status() == WL_CONNECTED) {
+    ArduinoOTA.setHostname(OTA_HOSTNAME);
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.begin();
+    otaStarted = true;
+  }
+  if (otaStarted && WiFi.status() == WL_CONNECTED) {
+    ArduinoOTA.handle();
+  }
+
   uint32_t now = millis();
 
   stepEyes(now);
