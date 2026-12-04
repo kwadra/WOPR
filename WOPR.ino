@@ -3,8 +3,8 @@
 
 #include <MD_MAX72xx.h>
 #include <SPI.h>
-#include <ArduinoOTA.h>
-#include <WiFi.h>
+#include "message_scroller.h"
+#include "network_service.h"
 #include "wifi_config.h"
 
 #define HARDWARE_TYPE MD_MAX72XX::FC16_HW
@@ -77,7 +77,15 @@ static const uint16_t EYE_PATTERN_MAX_MS = 1200;
 static const uint16_t MOUTH_STEP_MIN_MS = 300;
 static const uint16_t MOUTH_STEP_MAX_MS = 700;
 
+// MQTT message scroller: leftmost columns show text while a message is active
+static const uint8_t  SCROLL_W       = 24;
+static const uint16_t SCROLL_STEP_MS = 60;
+
 MD_MAX72XX mx(HARDWARE_TYPE, CS_PIN, MAX_DEVICES);
+MessageScroller scroller(mx, SCROLL_W, SCROLL_STEP_MS);
+NetworkService network;
+BrightnessControl brightness;
+QueueHandle_t messageQueue = nullptr;
 
 // ------------ RNG ------------
 uint32_t rng32() {
@@ -128,8 +136,8 @@ uint8_t makeRandomCol8() {
 void drawLeftCol(uint8_t x, uint8_t bits8) {
   for (uint8_t y = 0; y < 8; y++) setPx(x, y, (bits8 >> y) & 1u);
 }
-void stepLeftScreen() {
-  for (uint8_t x = 0; x < LEFT_W; x++) {
+void stepLeftScreen(uint8_t firstCol) {
+  for (uint8_t x = firstCol; x < LEFT_W; x++) {
     if (urand16(LEFT_CHANGE_DIV) == 0) {
       leftCols[x] = makeRandomCol8();
       drawLeftCol(x, leftCols[x]);
@@ -220,7 +228,22 @@ void stepMouth(uint32_t now) {
 
 // ------------ LOOP SCHEDULING ------------
 uint32_t nextStepAt = 0;
-bool otaStarted = false;
+
+// Repaint the random dots under the scroller once a message finishes.
+void restoreScrollArea() {
+  for (uint8_t x = 0; x < SCROLL_W; x++) drawLeftCol(x, leftCols[x]);
+  for (uint8_t i = 0; i < MAIN_WIN_W; i++) drawMainCol(i, mainCols[i]);
+}
+
+void stepScroller(uint32_t now) {
+  bool wasActive = scroller.active();
+  if (!wasActive) {
+    Message message;
+    if (xQueueReceive(messageQueue, &message, 0) == pdTRUE) scroller.start(message.text, now);
+  }
+  scroller.step(now);
+  if (wasActive && !scroller.active()) restoreScrollArea();
+}
 
 void initAll() {
   mx.clear();
@@ -286,24 +309,18 @@ void setup() {
   initAll();
   nextStepAt = millis();
 
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  messageQueue = xQueueCreate(MESSAGE_QUEUE_DEPTH, sizeof(Message));
+  network.start(messageQueue, brightness);
 }
 
 void loop() {
-  if (!otaStarted && WiFi.status() == WL_CONNECTED) {
-    ArduinoOTA.setHostname(OTA_HOSTNAME);
-    ArduinoOTA.setPassword(OTA_PASSWORD);
-    ArduinoOTA.begin();
-    otaStarted = true;
-  }
-  if (otaStarted && WiFi.status() == WL_CONNECTED) {
-    ArduinoOTA.handle();
-  }
-
   uint32_t now = millis();
 
+  uint8_t newBrightness;
+  if (brightness.take(newBrightness)) mx.control(MD_MAX72XX::INTENSITY, newBrightness);
+
   mx.control(MD_MAX72XX::UPDATE, MD_MAX72XX::OFF);
+  stepScroller(now);
   stepEyes(now);
   stepMouth(now);
 
@@ -311,8 +328,9 @@ void loop() {
     if (urand16(HOLD_CHANCE_DIV) == 0) {
       nextStepAt = now + urandRange(HOLD_MIN_MS, HOLD_MAX_MS);
     } else {
-      stepLeftScreen();
-      stepMainWindow();
+      bool scrolling = scroller.active();
+      stepLeftScreen(scrolling ? SCROLL_W : 0);
+      if (!scrolling) stepMainWindow();
       nextStepAt = now + STEP_DELAYS[urand16(4)];
     }
   }
